@@ -5,6 +5,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { WorkshopScriptDetail, WorkshopScriptSegment } from '../../../shared/workshop'
 import { buildFullScriptText } from '../../../shared/workshop'
+import {
+  ReplicateScriptModal,
+  toWorkshopReplicateOptions,
+  type ReplicateScriptModalValues,
+} from '../components/ReplicateScriptModal'
 import { navigate, researchVideoHref } from '../routes'
 import { getStudio } from '../studioApi'
 
@@ -25,6 +30,8 @@ export function WorkshopScriptPage({ scriptId }: { scriptId: string }) {
   const [saveHint, setSaveHint] = useState<'idle' | 'saving' | 'saved'>('idle')
   const [activeIndex, setActiveIndex] = useState(0)
   const [replicating, setReplicating] = useState(false)
+  const [replicateOpen, setReplicateOpen] = useState(false)
+  const [sourceHasCover, setSourceHasCover] = useState(false)
   const saveTimer = useRef<number | null>(null)
   const savedHintTimer = useRef<number | null>(null)
 
@@ -135,15 +142,46 @@ export function WorkshopScriptPage({ scriptId }: { scriptId: string }) {
     }
   }
 
-  const regenerate = async () => {
+  useEffect(() => {
+    const sourceId = detail?.sourceResearchVideoId
+    if (!sourceId) {
+      setSourceHasCover(false)
+      return
+    }
+    let active = true
+    void getStudio()
+      .research.getVideo(sourceId)
+      .then((video) => {
+        if (!active) return
+        setSourceHasCover(Boolean(video.coverUrl))
+      })
+      .catch(() => {
+        if (!active) return
+        setSourceHasCover(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [detail?.sourceResearchVideoId])
+
+  const regenerate = async (values: ReplicateScriptModalValues) => {
     if (!detail?.sourceResearchVideoId) {
       toast.error({ title: '无来源样本，无法重新生成' })
       return
     }
     setReplicating(true)
     try {
-      await getStudio().workshop.enqueueReplicate(detail.sourceResearchVideoId, { force: true })
-      toast.success({ title: '已加入重新生成', description: '完成后会自动刷新本页' })
+      await getStudio().workshop.enqueueReplicate(
+        detail.sourceResearchVideoId,
+        toWorkshopReplicateOptions(values, true),
+      )
+      setReplicateOpen(false)
+      toast.success({
+        title: '已加入重新生成',
+        description: values.improvementNotes
+          ? '已带上改进提议，完成后会自动刷新本页'
+          : '完成后会自动刷新本页',
+      })
     } catch (error) {
       setReplicating(false)
       toast.error({ title: '入队失败', description: errorMessage(error) })
@@ -198,7 +236,7 @@ export function WorkshopScriptPage({ scriptId }: { scriptId: string }) {
               loading={replicating || detail.status === 'generating'}
               type="text"
               onClick={() => {
-                void regenerate()
+                setReplicateOpen(true)
               }}
             >
               重新生成
@@ -400,6 +438,17 @@ export function WorkshopScriptPage({ scriptId }: { scriptId: string }) {
           </Section>
         )}
       </div>
+
+      <ReplicateScriptModal
+        confirmLoading={replicating || detail.status === 'generating'}
+        hasCover={sourceHasCover}
+        mode="regenerate"
+        open={replicateOpen}
+        onCancel={() => {
+          if (!replicating) setReplicateOpen(false)
+        }}
+        onConfirm={(values) => regenerate(values)}
+      />
     </div>
   )
 }

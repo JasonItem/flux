@@ -66,6 +66,7 @@ import { MediaChannels } from '../shared/media'
 import { JobChannels, type JobEnqueueInput } from '../shared/jobs'
 import {
   WorkshopChannels,
+  type WorkshopReplicateOptions,
   type WorkshopScriptUpdateInput,
 } from '../shared/workshop'
 
@@ -674,7 +675,7 @@ function registerWorkshopIpc(): void {
   )
   ipcMain.handle(
     WorkshopChannels.enqueueReplicate,
-    wrapInvoke((_event, researchVideoId: string, options?: { force?: boolean }) =>
+    wrapInvoke((_event, researchVideoId: string, options?: WorkshopReplicateOptions) =>
       requireWorkshop().enqueueReplicate(researchVideoId, options),
     ),
   )

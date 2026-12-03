@@ -115,6 +115,7 @@ export { WorkshopChannels, workshopScriptHref } from './workshop'
 export type {
   WorkshopApi,
   WorkshopProgressEvent,
+  WorkshopReplicateOptions,
   WorkshopScriptDetail,
   WorkshopScriptSegment,
   WorkshopScriptStatus,

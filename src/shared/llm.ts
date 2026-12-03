@@ -76,9 +76,15 @@ export interface LlmModelUpdateInput {
 
 export type LlmChatRole = 'system' | 'user' | 'assistant'
 
+/** OpenAI-compatible multimodal part (text or image_url). */
+export type LlmChatContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+
 export interface LlmChatMessage {
   role: LlmChatRole
-  content: string
+  /** Plain string, or multimodal parts when the upstream model supports vision. */
+  content: string | LlmChatContentPart[]
 }
 
 export interface LlmChatInput {

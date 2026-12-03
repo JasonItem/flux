@@ -35,6 +35,7 @@ import {
   type TopicManualInput,
   type TopicUpdateInput,
   type WorkshopProgressEvent,
+  type WorkshopReplicateOptions,
   type WorkshopScriptUpdateInput,
 } from '../shared/api'
 import { JobChannels, type JobsChangedEvent } from '../shared/jobs'
@@ -189,7 +190,7 @@ const api: StudioApi = {
     updateScript: (input: WorkshopScriptUpdateInput) =>
       ipcRenderer.invoke(WorkshopChannels.updateScript, input),
     deleteScript: (id: string) => ipcRenderer.invoke(WorkshopChannels.deleteScript, id),
-    enqueueReplicate: (researchVideoId: string, options?: { force?: boolean }) =>
+    enqueueReplicate: (researchVideoId: string, options?: WorkshopReplicateOptions) =>
       ipcRenderer.invoke(WorkshopChannels.enqueueReplicate, researchVideoId, options),
     onProgress: (callback) => {
       const listener = (_event: IpcRendererEvent, payload: WorkshopProgressEvent) => {

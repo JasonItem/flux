@@ -6,6 +6,7 @@ import {
 } from '../../shared/jobs'
 import type {
   WorkshopProgressEvent,
+  WorkshopReplicateOptions,
   WorkshopScriptDetail,
   WorkshopScriptSummary,
   WorkshopScriptUpdateInput,
@@ -14,7 +15,7 @@ import { workshopScriptHref } from '../../shared/workshop'
 import type { JobService } from '../jobs/service'
 import type { LlmService } from '../llm/service'
 import type { ResearchRepository } from '../research/repository'
-import { replicateScriptWithLlm } from './replicateAnalyze'
+import { normalizeReferenceImages, replicateScriptWithLlm } from './replicateAnalyze'
 import type { WorkshopRepository } from './repository'
 
 export interface WorkshopService {
@@ -22,11 +23,12 @@ export interface WorkshopService {
   getScript: (id: string) => WorkshopScriptDetail
   updateScript: (input: WorkshopScriptUpdateInput) => WorkshopScriptDetail
   deleteScript: (id: string) => void
-  enqueueReplicate: (researchVideoId: string, options?: { force?: boolean }) => StudioJob
+  enqueueReplicate: (researchVideoId: string, options?: WorkshopReplicateOptions) => StudioJob
   runReplicate: (
     researchVideoId: string,
     scriptId?: string,
     hooks?: { onProgress?: (event: WorkshopProgressEvent) => void },
+    options?: Pick<WorkshopReplicateOptions, 'improvementNotes' | 'referenceImages' | 'includeCover'>,
   ) => Promise<WorkshopScriptDetail>
 }
 
@@ -55,6 +57,10 @@ export function createWorkshopService(input: {
       if (!detail.fullTranscript?.trim()) {
         throw new Error('请先完成样本拆解（需要原片转写与结构）再复刻')
       }
+      const improvementNotes = (options.improvementNotes || '').trim()
+      const referenceImages = normalizeReferenceImages(options.referenceImages)
+      const includeCover = options.includeCover !== false
+
       const existing = workshop.findLatestBySource(researchVideoId)
       const script =
         existing && existing.status !== 'ready' && !options.force
@@ -69,7 +75,9 @@ export function createWorkshopService(input: {
               topicTitle: detail.topicTitle,
               videoType: detail.videoType,
               angle: '生成中…',
-              summary: '正在按样本结构仿写口播脚本…',
+              summary: improvementNotes
+                ? `正在按改进提议仿写口播脚本…`
+                : '正在按样本结构仿写口播脚本…',
               durationHintSec: detail.durationSec,
             })
 
@@ -79,15 +87,23 @@ export function createWorkshopService(input: {
 
       return jobs.enqueue({
         kind: 'workshop.replicate',
-        title: `复刻脚本：${detail.title.slice(0, 28)}`,
+        title: improvementNotes
+          ? `复刻脚本（含改写）：${detail.title.slice(0, 20)}`
+          : `复刻脚本：${detail.title.slice(0, 28)}`,
         href: workshopScriptHref(script.id),
         dedupeKey: workshopReplicateJobDedupeKey(researchVideoId),
-        payload: { researchVideoId, scriptId: script.id },
+        payload: {
+          researchVideoId,
+          scriptId: script.id,
+          improvementNotes,
+          referenceImages,
+          includeCover,
+        },
         force: Boolean(options.force),
       })
     },
 
-    runReplicate: async (researchVideoId, scriptId, hooks) => {
+    runReplicate: async (researchVideoId, scriptId, hooks, options = {}) => {
       const detail = research.getVideo(researchVideoId)
       if (!detail.fullTranscript?.trim()) {
         throw new Error('样本尚未拆解完成，无法复刻')
@@ -126,8 +142,16 @@ export function createWorkshopService(input: {
 
       try {
         workshop.updateStatus(script.id, { status: 'generating', error: null })
-        progress('analyzing', '正在用大模型按样本思路仿写口播…', 30)
-        const result = await replicateScriptWithLlm(llm, detail)
+        const hasNotes = Boolean((options.improvementNotes || '').trim())
+        const hasImages = normalizeReferenceImages(options.referenceImages).length > 0
+        progress(
+          'analyzing',
+          hasNotes || hasImages
+            ? '正在按改进提议与参考图仿写口播…'
+            : '正在用大模型按样本思路仿写口播…',
+          30,
+        )
+        const result = await replicateScriptWithLlm(llm, detail, options)
         progress('analyzing', '正在写入创作工坊…', 85)
         script = workshop.updateStatus(script.id, {
           status: 'ready',

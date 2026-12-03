@@ -20,6 +20,11 @@ import type {
 } from '../../../shared/research'
 import { CommentThreadList } from '../components/CommentThreadList'
 import { DouyinTitleLink, resolveDouyinVideoUrl } from '../components/DouyinTitleLink'
+import {
+  ReplicateScriptModal,
+  toWorkshopReplicateOptions,
+  type ReplicateScriptModalValues,
+} from '../components/ReplicateScriptModal'
 import { RingProgress } from '../components/RingProgress'
 import { isAppMockMediaUrl, resolveMediaUrl } from '../mockMedia'
 import { navigate, type AppPath } from '../routes'
@@ -155,6 +160,7 @@ export function ResearchVideoPage({ videoId }: { videoId: string }) {
   const [playFailed, setPlayFailed] = useState(false)
   const [retryingPlay, setRetryingPlay] = useState(false)
   const [replicating, setReplicating] = useState(false)
+  const [replicateOpen, setReplicateOpen] = useState(false)
   const [progress, setProgress] = useState<ResearchProgressEvent | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const playRetryDone = useRef(false)
@@ -397,29 +403,38 @@ export function ResearchVideoPage({ videoId }: { videoId: string }) {
     }
   }, [retryingPlay, videoId])
 
-  const replicateScript = useCallback(async () => {
-    if (!detail?.fullTranscript?.trim()) {
-      toast.error({ title: '请先完成拆解', description: '需要原片转写与结构后再复刻' })
-      return
-    }
-    setReplicating(true)
-    try {
-      const job = await getStudio().workshop.enqueueReplicate(videoId, { force: true })
-      toast.success({
-        title: '已加入复刻任务',
-        description: '完成后可在创作工坊打开；也可从任务中心跳转',
-      })
-      if (job.href?.startsWith('/workshop/')) {
-        window.setTimeout(() => {
-          navigate(job.href as AppPath)
-        }, 400)
+  const replicateScript = useCallback(
+    async (values: ReplicateScriptModalValues) => {
+      if (!detail?.fullTranscript?.trim()) {
+        toast.error({ title: '请先完成拆解', description: '需要原片转写与结构后再复刻' })
+        return
       }
-    } catch (error) {
-      toast.error({ title: '复刻入队失败', description: errorMessage(error) })
-    } finally {
-      setReplicating(false)
-    }
-  }, [detail?.fullTranscript, videoId])
+      setReplicating(true)
+      try {
+        const job = await getStudio().workshop.enqueueReplicate(
+          videoId,
+          toWorkshopReplicateOptions(values, true),
+        )
+        setReplicateOpen(false)
+        toast.success({
+          title: '已加入复刻任务',
+          description: values.improvementNotes
+            ? '已带上改进提议，完成后可在创作工坊打开'
+            : '完成后可在创作工坊打开；也可从任务中心跳转',
+        })
+        if (job.href?.startsWith('/workshop/')) {
+          window.setTimeout(() => {
+            navigate(job.href as AppPath)
+          }, 400)
+        }
+      } catch (error) {
+        toast.error({ title: '复刻入队失败', description: errorMessage(error) })
+      } finally {
+        setReplicating(false)
+      }
+    },
+    [detail?.fullTranscript, videoId],
+  )
 
   const copyAllTranscript = useCallback(async () => {
     if (!detail) return
@@ -550,7 +565,7 @@ export function ResearchVideoPage({ videoId }: { videoId: string }) {
             loading={replicating}
             type="primary"
             onClick={() => {
-              void replicateScript()
+              setReplicateOpen(true)
             }}
           >
             复刻脚本
@@ -863,6 +878,17 @@ export function ResearchVideoPage({ videoId }: { videoId: string }) {
           </Section>
         </div>
       )}
+
+      <ReplicateScriptModal
+        confirmLoading={replicating}
+        hasCover={Boolean(detail?.coverUrl)}
+        mode="replicate"
+        open={replicateOpen}
+        onCancel={() => {
+          if (!replicating) setReplicateOpen(false)
+        }}
+        onConfirm={(values) => replicateScript(values)}
+      />
     </div>
   )
 }

@@ -11,8 +11,7 @@ import {
   Text,
   toast,
 } from '@lobehub/ui'
-import { Form, useForm } from '@lobehub/ui/form'
-import { Cable, Download, Network, RefreshCw, Trash2 } from 'lucide-react'
+import { Download, RefreshCw, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
 import type {
@@ -22,13 +21,6 @@ import type {
   WhisperDepsStatus,
 } from '../../../shared/network'
 import { NetworkProxyChangedEvent } from '../../../shared/network'
-
-interface ProxyFormValues {
-  enabled: boolean
-  protocol: ProxyProtocol
-  host: string
-  port: number | null
-}
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message
@@ -55,44 +47,17 @@ function platformLabel(platform: string | undefined): string {
 
 export function NetworkPanel() {
   const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
   const [proxy, setProxy] = useState<NetworkProxySettings | null>(null)
+  const [enabled, setEnabled] = useState(false)
+  const [protocol, setProtocol] = useState<ProxyProtocol>('http')
+  const [host, setHost] = useState('127.0.0.1')
+  const [port, setPort] = useState<number>(7890)
   const [deps, setDeps] = useState<WhisperDepsStatus | null>(null)
   const [depsError, setDepsError] = useState<string | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [progressMessage, setProgressMessage] = useState<string | null>(null)
   const [progressPercent, setProgressPercent] = useState<number | undefined>(undefined)
-
-  const form = useForm<ProxyFormValues>({
-    initialValues: {
-      enabled: false,
-      protocol: 'http',
-      host: '127.0.0.1',
-      port: 7890,
-    },
-    onSubmit: async (values) => {
-      try {
-        if (!window.studio?.network?.updateProxy) {
-          throw new Error('网络接口未注入，请完全退出并重新启动应用后再试')
-        }
-        const next = await window.studio.network.updateProxy({
-          enabled: values.enabled,
-          protocol: values.protocol,
-          host: values.host.trim(),
-          port: values.port ?? 7890,
-        })
-        setProxy(next)
-        notifyProxyChanged()
-        toast.success({
-          title: next.enabled ? '代理已启用' : '代理已关闭',
-          description: next.enabled
-            ? `${next.protocol}://${next.host}:${String(next.port)}`
-            : '下载将直连网络',
-        })
-      } catch (error) {
-        toast.error({ title: '保存代理失败', description: errorMessage(error) })
-      }
-    },
-  })
 
   const refreshDeps = useCallback(async () => {
     try {
@@ -117,12 +82,10 @@ export function NetworkPanel() {
         const next = await window.studio.network.getProxy()
         if (!active) return
         setProxy(next)
-        form.reset({
-          enabled: next.enabled,
-          protocol: next.protocol,
-          host: next.host,
-          port: next.port,
-        })
+        setEnabled(next.enabled)
+        setProtocol(next.protocol)
+        setHost(next.host)
+        setPort(next.port)
       } catch (error) {
         toast.error({ title: '读取代理配置失败', description: errorMessage(error) })
       } finally {
@@ -133,7 +96,7 @@ export function NetworkPanel() {
     return () => {
       active = false
     }
-  }, [form, refreshDeps])
+  }, [refreshDeps])
 
   useEffect(() => {
     if (!window.studio?.network?.onDepsProgress) return
@@ -144,6 +107,30 @@ export function NetworkPanel() {
   }, [])
 
   const depsBusy = busyKey !== null
+
+  async function saveProxy(): Promise<void> {
+    setSaving(true)
+    try {
+      const next = await window.studio.network.updateProxy({
+        enabled,
+        protocol,
+        host: host.trim(),
+        port,
+      })
+      setProxy(next)
+      notifyProxyChanged()
+      toast.success({
+        title: next.enabled ? '代理已启用' : '代理已关闭',
+        description: next.enabled
+          ? `${next.protocol}://${next.host}:${String(next.port)}`
+          : '下载将直连网络',
+      })
+    } catch (error) {
+      toast.error({ title: '保存代理失败', description: errorMessage(error) })
+    } finally {
+      setSaving(false)
+    }
+  }
 
   async function runInstall(key?: WhisperDepKey, force = false): Promise<void> {
     setBusyKey(key ?? 'all')
@@ -195,182 +182,182 @@ export function NetworkPanel() {
         <section className="cleanup-section">
           <div className="cleanup-section-head">
             <div>
-              <Text weight={600}>网络代理</Text>
+              <Flexbox gap={8} horizontal style={{ alignItems: 'center' }}>
+                <Text weight={600}>网络代理</Text>
+                {proxy?.enabled ? <Tag color="success">已启用</Tag> : <Tag>未启用</Tag>}
+              </Flexbox>
               <Text as="div" type="secondary">
-                用于 Hugging Face / GitHub 等依赖下载。常见本机代理端口：Clash 7890、V2Ray 10809。
+                用于 Hugging Face / GitHub 等依赖下载。常见本机端口：Clash 7890、V2Ray 10809。
               </Text>
             </div>
-            {proxy?.enabled ? (
-              <Text weight={600}>
-                {proxy.protocol}://{proxy.host}:{String(proxy.port)}
-              </Text>
-            ) : (
-              <Text type="secondary">未启用</Text>
-            )}
           </div>
 
           {loading ? (
             <Text type="secondary">正在读取配置…</Text>
           ) : (
-            <Form
-              footer={
-                <Form.SubmitFooter
-                  enableReset
-                  texts={{
-                    reset: '重置',
-                    submit: '保存代理',
-                    unSaved: '有未保存的更改',
-                    unSavedWarning: '离开前请确认是否保存',
+            <>
+              <div className="network-proxy-fields">
+                <label className="network-proxy-field">
+                  <span className="network-proxy-field__label">启用代理</span>
+                  <Switch checked={enabled} onChange={(checked) => setEnabled(checked)} />
+                </label>
+                <label className="network-proxy-field">
+                  <span className="network-proxy-field__label">协议</span>
+                  <Select
+                    options={[
+                      { label: 'HTTP', value: 'http' },
+                      { label: 'HTTPS', value: 'https' },
+                      { label: 'SOCKS5', value: 'socks5' },
+                    ]}
+                    style={{ width: 160 }}
+                    value={protocol}
+                    onChange={(value) => setProtocol(value as ProxyProtocol)}
+                  />
+                </label>
+                <label className="network-proxy-field">
+                  <span className="network-proxy-field__label">主机</span>
+                  <Input
+                    placeholder="127.0.0.1"
+                    style={{ maxWidth: 280 }}
+                    value={host}
+                    onChange={(event) => setHost(event.target.value)}
+                  />
+                </label>
+                <label className="network-proxy-field">
+                  <span className="network-proxy-field__label">端口</span>
+                  <InputNumber
+                    max={65535}
+                    min={1}
+                    step={1}
+                    style={{ width: 160 }}
+                    value={port}
+                    onChange={(value) => setPort(typeof value === 'number' ? value : 7890)}
+                  />
+                </label>
+              </div>
+              <div className="cleanup-actions">
+                <Button
+                  loading={saving}
+                  type="primary"
+                  onClick={() => {
+                    void saveProxy()
                   }}
-                />
-              }
-              form={form}
-              items={[
-                {
-                  children: [
-                    {
-                      children: <Switch />,
-                      desc: '开启后，应用内下载与部分网络请求走此代理。',
-                      label: '启用代理',
-                      name: 'enabled',
-                    },
-                    {
-                      children: (
-                        <Select
-                          options={[
-                            { label: 'HTTP', value: 'http' },
-                            { label: 'HTTPS', value: 'https' },
-                            { label: 'SOCKS5', value: 'socks5' },
-                          ]}
-                        />
-                      ),
-                      label: '协议',
-                      name: 'protocol',
-                    },
-                    {
-                      children: <Input placeholder="127.0.0.1" />,
-                      label: '主机',
-                      name: 'host',
-                    },
-                    {
-                      children: <InputNumber max={65535} min={1} step={1} />,
-                      label: '端口',
-                      name: 'port',
-                    },
-                  ],
-                  icon: Network,
-                  key: 'proxy',
-                  title: '代理',
-                },
-              ]}
-              layout="vertical"
-            />
+                >
+                  保存代理
+                </Button>
+              </div>
+            </>
           )}
         </section>
 
         <section className="cleanup-section">
           <div className="cleanup-section-head">
             <div>
-              <Text weight={600}>拆解依赖</Text>
+              <Flexbox gap={8} horizontal style={{ alignItems: 'center' }}>
+                <Text weight={600}>拆解依赖</Text>
+                {deps ? (
+                  <Tag color={deps.ready ? 'success' : 'warning'}>
+                    {deps.ready ? '已就绪' : '未就绪'}
+                  </Tag>
+                ) : (
+                  <Tag>检测中</Tag>
+                )}
+              </Flexbox>
               <Text as="div" type="secondary">
-                Win / Mac 均可检测、单独删除与重新下载。FFmpeg 随安装包提供；引擎与模型可随时清理重下。
+                Win / Mac 通用。FFmpeg 随安装包提供；Whisper 引擎与模型可删除后重下。
               </Text>
             </div>
-            <Flexbox gap={8} horizontal>
-              <Button
-                disabled={depsBusy}
-                icon={RefreshCw}
-                type="text"
-                onClick={() => {
-                  void refreshDeps()
-                }}
-              >
-                重新检测
-              </Button>
-              <Button
-                disabled={depsBusy && busyKey !== 'all'}
-                icon={Download}
-                loading={busyKey === 'all'}
-                type="primary"
-                onClick={() => {
-                  void runInstall(undefined, false)
-                }}
-              >
-                下载缺失依赖
-              </Button>
-            </Flexbox>
+          </div>
+
+          <div className="cleanup-actions">
+            <Button
+              disabled={depsBusy}
+              icon={RefreshCw}
+              type="default"
+              onClick={() => {
+                void refreshDeps()
+              }}
+            >
+              重新检测
+            </Button>
+            <Button
+              disabled={depsBusy && busyKey !== 'all'}
+              icon={Download}
+              loading={busyKey === 'all'}
+              type="primary"
+              onClick={() => {
+                void runInstall(undefined, false)
+              }}
+            >
+              下载缺失依赖
+            </Button>
           </div>
 
           {depsError ? <Alert description={depsError} title="无法检测依赖" type="error" /> : null}
 
           {depsBusy && busyKey !== null && !busyKey.startsWith('remove:') ? (
-            <div className="cleanup-overview">
-              <Text>{progressMessage ?? '下载中…'}</Text>
+            <div className="network-deps-progress">
+              <Text type="secondary">{progressMessage ?? '下载中…'}</Text>
               <Progress percent={progressPercent ?? 0} />
             </div>
           ) : null}
 
-          <div className="cleanup-overview">
-            <Text type="secondary">平台</Text>
-            <Text>{platformLabel(deps?.platform)}</Text>
-            <Text type="secondary">目录</Text>
-            <Text code>{deps?.whisperRoot ?? '—'}</Text>
-            <Text type="secondary">
-              总体状态：{deps ? (deps.ready ? '已就绪' : '未就绪') : '检测中…'}
-            </Text>
-          </div>
+          <Text type="secondary">
+            {platformLabel(deps?.platform)}
+            {deps?.whisperRoot ? ` · ${deps.whisperRoot}` : ''}
+          </Text>
 
-          {deps?.items.map((item) => (
-            <div key={item.key} className="cleanup-overview">
-              <Flexbox
-                gap={8}
-                horizontal
-                style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}
-              >
-                <Flexbox gap={8} horizontal style={{ alignItems: 'center' }}>
-                  <Cable size={16} />
-                  <Text weight={600}>{item.label}</Text>
-                  <Tag color={item.ready ? 'success' : 'warning'}>
-                    {item.ready ? '已就绪' : '缺失'}
-                  </Tag>
-                </Flexbox>
-                <Flexbox gap={8} horizontal>
-                  {item.canDelete ? (
-                    <Button
-                      danger
-                      disabled={depsBusy}
-                      icon={Trash2}
-                      loading={busyKey === `remove:${item.key}`}
-                      size="small"
-                      type="default"
-                      onClick={() => {
-                        void runRemove(item.key, item.label)
-                      }}
-                    >
-                      删除
-                    </Button>
-                  ) : null}
-                  {item.canInstall ? (
-                    <Button
-                      disabled={depsBusy && busyKey !== item.key}
-                      icon={Download}
-                      loading={busyKey === item.key}
-                      size="small"
-                      type={item.ready ? 'default' : 'primary'}
-                      onClick={() => {
-                        void runInstall(item.key, item.ready)
-                      }}
-                    >
-                      {item.ready ? '重新下载' : '下载'}
-                    </Button>
-                  ) : null}
-                </Flexbox>
-              </Flexbox>
-              <Text type="secondary">{item.detail}</Text>
-              {item.path ? <Text code>{item.path}</Text> : null}
-              <Text type="secondary">大小 {formatBytes(item.bytes)}</Text>
-            </div>
-          ))}
+          <div className="network-deps-list">
+            {deps?.items.map((item) => (
+              <div key={item.key} className="network-deps-item">
+                <div className="network-deps-item__main">
+                  <Flexbox gap={8} horizontal style={{ alignItems: 'center' }}>
+                    <Text weight={600}>{item.label}</Text>
+                    <Tag color={item.ready ? 'success' : 'warning'}>
+                      {item.ready ? '已就绪' : '缺失'}
+                    </Tag>
+                  </Flexbox>
+                  <Text as="div" type="secondary">
+                    {item.detail}
+                    {item.bytes > 0 ? ` · ${formatBytes(item.bytes)}` : ''}
+                  </Text>
+                </div>
+                {item.canDelete || item.canInstall ? (
+                  <div className="network-deps-item__actions">
+                    {item.canDelete ? (
+                      <Button
+                        danger
+                        disabled={depsBusy}
+                        icon={Trash2}
+                        loading={busyKey === `remove:${item.key}`}
+                        size="small"
+                        type="text"
+                        onClick={() => {
+                          void runRemove(item.key, item.label)
+                        }}
+                      >
+                        删除
+                      </Button>
+                    ) : null}
+                    {item.canInstall ? (
+                      <Button
+                        disabled={depsBusy && busyKey !== item.key}
+                        icon={Download}
+                        loading={busyKey === item.key}
+                        size="small"
+                        type={item.ready ? 'default' : 'primary'}
+                        onClick={() => {
+                          void runInstall(item.key, item.ready)
+                        }}
+                      >
+                        {item.ready ? '重新下载' : '下载'}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
         </section>
       </div>
     </div>

@@ -136,17 +136,28 @@ export function createJobService(input: {
         if (!researchVideoId) throw new Error('缺少 researchVideoId')
         const workshop = getWorkshop?.()
         if (!workshop) throw new Error('创作工坊服务未就绪')
-        await workshop.runReplicate(researchVideoId, scriptId || undefined, {
-          onProgress: (event) => {
-            if (signal.aborted) return
-            jobs.update(job.id, {
-              phase: event.phase === 'analyzing' ? 'analyzing' : mapResearchPhase(event.phase),
-              message: event.message,
-              percent: event.percent ?? null,
-            })
-            emitChanged()
+        const improvementNotes =
+          typeof job.payload.improvementNotes === 'string' ? job.payload.improvementNotes : ''
+        const referenceImages = Array.isArray(job.payload.referenceImages)
+          ? job.payload.referenceImages.filter((item): item is string => typeof item === 'string')
+          : []
+        const includeCover = job.payload.includeCover !== false
+        await workshop.runReplicate(
+          researchVideoId,
+          scriptId || undefined,
+          {
+            onProgress: (event) => {
+              if (signal.aborted) return
+              jobs.update(job.id, {
+                phase: event.phase === 'analyzing' ? 'analyzing' : mapResearchPhase(event.phase),
+                message: event.message,
+                percent: event.percent ?? null,
+              })
+              emitChanged()
+            },
           },
-        })
+          { improvementNotes, referenceImages, includeCover },
+        )
       } else {
         throw new Error(`未知任务类型：${String(job.kind)}`)
       }

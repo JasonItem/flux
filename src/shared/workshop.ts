@@ -74,6 +74,23 @@ export interface WorkshopProgressEvent {
   percent?: number
 }
 
+/** 复刻 / 重新生成时的可选改写指令与参考图 */
+export interface WorkshopReplicateOptions {
+  force?: boolean
+  /**
+   * 改进提议：改商品属性、受众、语气、卖点等。
+   * 例如「原片卖实木凳，改成折叠椅；强调便携与承重」。
+   */
+  improvementNotes?: string
+  /**
+   * 参考图：data URL（data:image/...;base64,...）或 https 图片地址。
+   * 需要视觉模型才能看图；最多 4 张。
+   */
+  referenceImages?: string[]
+  /** 是否尝试把样本封面一并送给模型（默认 true） */
+  includeCover?: boolean
+}
+
 export interface WorkshopApi {
   listScripts: () => Promise<WorkshopScriptSummary[]>
   getScript: (id: string) => Promise<WorkshopScriptDetail>
@@ -82,7 +99,7 @@ export interface WorkshopApi {
   /** 从已拆解样本复刻口播脚本（后台任务） */
   enqueueReplicate: (
     researchVideoId: string,
-    options?: { force?: boolean },
+    options?: WorkshopReplicateOptions,
   ) => Promise<StudioJob>
   onProgress: (callback: (event: WorkshopProgressEvent) => void) => () => void
 }
